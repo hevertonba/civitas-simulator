@@ -233,7 +233,7 @@ left join lateral (
 left join public.profiles p on p.id = m.profile_id
 where i.code in ('chamber', 'senate')
   and o.code in ('chamber_president', 'senate_president')
-  and i.is_active = true
+  and i.is_active = true 
   and o.is_active = true;
 
 grant select on public.public_house_presidencies to anon, authenticated;

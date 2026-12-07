@@ -20,6 +20,8 @@ aplique, em ordem, as migrações pendentes:
 6. `20261207210000_government_workflows_and_journal.sql`
 7. `20261207211000_activate_current_draft_turn.sql`
 8. `20261207212000_legislative_types_and_presidencies.sql`
+9. `20261207220000_party_and_election_workflows.sql`
+10. `20261207223000_presidential_government_workflows.sql`
 
 Respeite também quaisquer pré-requisitos pendentes. Isso requer acesso
 administrativo ao banco; a chave pública configurada no app não pode aplicar DDL.
@@ -28,6 +30,11 @@ O cadastro de conta usa Auth por e-mail. Após confirmar o e-mail, a pessoa cria
 um personagem e consulta a CIN e o título eleitoral simulados em **Vida**.
 Executivo, Legislativo e Judiciário têm áreas próprias; ações e proposições são
 registradas na simulação conforme as permissões do personagem.
+
+Os links de confirmação devem usar o domínio público, não o host temporário de
+um deployment de preview. Em Vercel, configure `NEXT_PUBLIC_SITE_URL` como
+`https://civitasbrasil.vercel.app`; no Supabase Auth, defina o mesmo **Site URL**
+e permita `https://civitasbrasil.vercel.app/auth/callback` em **Redirect URLs**.
 
 O calendário mantém turnos de quatro meses RPG, com prazo de 24 horas por
 turno e três turnos por ano. A migração 2000 agenda a sincronização automática
@@ -76,6 +83,14 @@ publicada ao encerramento. Todas as operações são RPCs transacionais com
 validação de mandato e trilha em `simulation_logs`/`audit_logs`; clientes
 autenticados não recebem escrita direta nessas tabelas.
 
+A migração `20261207223000` habilita a nomeação e exoneração presidencial de
+Ministros de Estado, com limite de vagas definido pelo cadastro do cargo,
+verificação de personagem e idade na data RPG, histórico, auditoria e publicação
+no Diário Oficial simulado. Ela também permite ao Presidente protocolar PL, PLP
+ou PEC na Câmara, sem pular as etapas de deliberação. O sistema ainda não modela
+direitos políticos individuais para elegibilidade ministerial, nem executa
+automaticamente despesas ou saldos do Tesouro.
+
 O motor inclui coeficientes graduais versionados por área. São parâmetros
 abstratos de equilíbrio do jogo, não estimativas históricas ou econômicas:
 cada decisão tem intensidade de 1 a 3 e o efeito total por indicador é limitado
@@ -91,3 +106,26 @@ Os documentos exibidos no jogo são identificadores fictícios e não têm valid
 oficial. Os dados públicos do país só são apresentados quando cadastrados; o app
 não estima indicadores ausentes. As chaves e políticas RLS existentes devem ser
 preservadas.
+
+A migração `20261207220000` adiciona o fluxo de organização partidária,
+comissões provisórias, apoiamentos, registro civil/estatuto, filiações e revisão
+de candidaturas pelo mandato eleitoral existente. Candidaturas e cédulas passam
+a ser gravadas por RPCs transacionais; a cédula continua consultável apenas por
+quem votou. As alterações preservam os registros existentes.
+
+Os requisitos quantitativos para registro partidário não são pré-configurados:
+o deferimento fica bloqueado até um administrador cadastrar os limites e a
+fonte legal histórica por `configure_party_registration_rules`. Não configure
+esses valores sem validar a legislação vigente em 1990. A Constituição original
+de 1988 define, entre outros pontos, os direitos políticos (art. 14), partidos
+(art. 17), composição do TSE (art. 119), eleições presidenciais (art. 77) e
+mandatos (arts. 44, 46 e 82). A migração representa os sete assentos
+constitucionais do TSE e corrige metadados de duração dos mandatos sem alterar
+mandatos existentes.
+
+Fonte constitucional original da Câmara dos Deputados:
+<https://www2.camara.leg.br/legin/fed/consti/1988/constituicao-1988-5-outubro-1988-322142-publicacaooriginal-1-pl.html>.
+O Código Eleitoral e a legislação partidária vigentes em 1990 ainda precisam
+ser validados para completar calendário, convenções, apuração proporcional,
+segundo turno, diplomação e posse; esses resultados não devem ser presumidos
+pela aplicação.

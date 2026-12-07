@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 
 export const instant = false;
@@ -21,12 +20,10 @@ export default async function CadastroPage({
     const email = String(formData.get("email")).trim();
     const password = String(formData.get("password"));
     const displayName = String(formData.get("display_name")).trim();
-    const requestHeaders = await headers();
-    const forwardedHost = requestHeaders.get("x-forwarded-host");
-    const host = forwardedHost ?? requestHeaders.get("host") ?? "localhost:3000";
-    const protocol = requestHeaders.get("x-forwarded-proto") ?? "http";
-    const origin =
-      process.env.NEXT_PUBLIC_SITE_URL ?? `${protocol}://${host}`;
+    const origin = new URL(
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+        "https://civitasbrasil.vercel.app"
+    ).origin;
 
     const { error } = await client.auth.signUp({
       email,

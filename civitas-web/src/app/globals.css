@@ -1966,6 +1966,330 @@ button {
   line-height: 1.7;
 }
 
+.candidate-party,
+.candidate-review-status {
+  display: inline-flex;
+  margin: 6px 6px 0 0;
+  border: 1px solid #34463d;
+  border-radius: 12px;
+  padding: 4px 7px;
+  color: #a6cdb9;
+  font-size: 9px;
+}
+
+.candidate-review-pending {
+  border-color: #675a37;
+  color: #e0c779;
+}
+
+.candidate-review-denied {
+  border-color: #61413b;
+  color: #e4a397;
+}
+
+.election-review-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.election-review-form,
+.party-review-form {
+  display: grid;
+  gap: 12px;
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 10px;
+  background: rgb(5 12 9 / 35%);
+  padding: 15px;
+}
+
+.election-review-form .form-field > span,
+.party-review-form .form-field > span,
+.party-inline-form .form-field > span {
+  color: #afc0b6;
+}
+
+.election-review-form .form-field textarea,
+.election-review-form .form-field select,
+.party-review-form .form-field textarea,
+.party-review-form .form-field input,
+.party-review-form .form-field select,
+.party-inline-form .form-field input {
+  border-color: #35463c;
+  background: #101a15;
+  color: #eff5f0;
+}
+
+.party-rules-panel,
+.party-create-panel,
+.party-card,
+.tse-composition-panel {
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #13221c, #0d1713);
+  padding: clamp(17px, 3vw, 25px);
+}
+
+.tse-composition-panel {
+  margin-bottom: 15px;
+}
+
+.tse-composition-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.tse-composition-heading h2 {
+  margin-top: 7px;
+  color: #eef4ef;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.tse-composition-heading p:not(.page-eyebrow) {
+  margin-top: 7px;
+  color: #9baa9f;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.tse-composition-heading > a {
+  flex-shrink: 0;
+  color: #8ce2bf;
+  font-size: 10px;
+}
+
+.tse-seat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.tse-seat {
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 8px;
+  background: rgb(5 12 9 / 35%);
+  padding: 11px;
+}
+
+.tse-seat > span,
+.tse-seat > small {
+  color: #83968c;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.tse-seat > strong {
+  color: #c9d9cf;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.party-rules-panel,
+.party-create-panel {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 15px;
+}
+
+.party-rules-panel h2,
+.party-create-panel h2 {
+  margin-top: 7px;
+  color: #eef4ef;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.party-rules-panel p:not(.page-eyebrow),
+.party-create-panel p:not(.page-eyebrow) {
+  max-width: 760px;
+  margin-top: 7px;
+  color: #9baa9f;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.party-rules-panel > a {
+  flex-shrink: 0;
+  color: #8ce2bf;
+  font-size: 10px;
+}
+
+.party-create-panel {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.7fr) minmax(0, 1.3fr);
+  margin-top: 15px;
+}
+
+.party-login-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.party-form {
+  display: grid;
+  gap: 13px;
+}
+
+.party-form .form-field > span {
+  color: #afc0b6;
+}
+
+.party-form .form-field input,
+.party-form .form-field textarea {
+  border-color: #35463c;
+  background: #101a15;
+  color: #eff5f0;
+}
+
+.party-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 15px;
+}
+
+.party-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.party-card-header h2 {
+  margin-top: 5px;
+  color: #eff5f0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.party-acronym {
+  display: inline-block;
+  margin-top: 5px;
+  color: #87dcbc;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 10px;
+}
+
+.party-status {
+  flex-shrink: 0;
+  border: 1px solid #385347;
+  border-radius: 18px;
+  padding: 7px 10px;
+  color: #9ee8cb;
+  font-size: 9px;
+}
+
+.party-status-denied,
+.party-status-suspended {
+  border-color: #61413b;
+  color: #e4a397;
+}
+
+.party-status-awaiting_review {
+  border-color: #675a37;
+  color: #e0c779;
+}
+
+.party-description {
+  margin-top: 12px;
+  color: #9baa9f;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.party-metrics,
+.party-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.party-metrics {
+  color: #8d9d94;
+  font-size: 10px;
+}
+
+.party-document-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  color: #87988e;
+  font-size: 9px;
+}
+
+.party-document-links a {
+  color: #8ce2bf;
+}
+
+.party-inline-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 15px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  padding-top: 15px;
+}
+
+.party-inline-form .form-field {
+  flex: 1;
+}
+
+.party-review-form {
+  margin-top: 16px;
+}
+
+.party-personal-status {
+  color: #a4d9be;
+  font-size: 10px;
+}
+
+.party-card .secondary-button {
+  border: 1px solid #3c705b;
+  border-radius: 8px;
+  background: #15271f;
+  color: #a9e8ca;
+  cursor: pointer;
+  padding: 9px 13px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.party-card .secondary-button:hover {
+  background: #1a3529;
+}
+
+@media (max-width: 700px) {
+  .party-create-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .party-rules-panel,
+  .party-card-header,
+  .party-inline-form,
+  .tse-composition-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tse-seat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .party-inline-form .secondary-button {
+    align-self: flex-start;
+  }
+}
+
 .home-page {
   display: grid;
   gap: clamp(42px, 7vw, 82px);
@@ -3391,6 +3715,16 @@ button {
 .power-interaction-card .form-field textarea:focus {
   border-color: #4aa987;
   box-shadow: 0 0 0 3px rgb(74 169 135 / 14%);
+}
+
+.power-interaction-card .secondary-button {
+  border: 1px solid #705f4b;
+  border-radius: 7px;
+  background: #261e17;
+  color: #e6c997;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .official-journal-page {

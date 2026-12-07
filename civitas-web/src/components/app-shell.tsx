@@ -9,6 +9,7 @@ const navigation = [
   { label: "Calendário", href: "/calendario" },
   { label: "Diário Oficial", href: "/diario-oficial" },
   { label: "Eleições", href: "/eleicoes" },
+  { label: "Partidos", href: "/partidos" },
   { label: "Vida", href: "/vida" },
   { label: "UapApp", href: "/uapapp" },
   { label: "Blue", href: "/social" },

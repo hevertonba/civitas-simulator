@@ -65,6 +65,43 @@ type GovernmentAct = {
   created_at: string;
 };
 
+type CabinetMember = {
+  appointment_id: string | null;
+  mandate_id: string;
+  profile_id: string;
+  display_name: string;
+  portfolio: string;
+  appointed_turn: number | null;
+  dismissed_turn: number | null;
+  mandate_status: string;
+  is_current: boolean;
+};
+
+type AppointableCharacter = {
+  profile_id: string;
+  given_name: string;
+  surname: string;
+};
+
+type BudgetAccount = {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  balance: number | string;
+  is_active: boolean;
+};
+
+type BudgetTransaction = {
+  id: string;
+  account_id: string;
+  turn_id: string;
+  transaction_type: string;
+  amount: number | string;
+  description: string;
+  created_at: string;
+};
+
 type GovernmentBill = {
   id: string;
   title: string;
@@ -180,7 +217,7 @@ function actionError(
     message?.toLowerCase().includes("schema cache") ||
     message?.toLowerCase().includes("could not find the function")
   ) {
-    return "O motor institucional ainda não está disponível. Confira e aplique as migrações 20261207210000 e 20261207212000 no Supabase.";
+    return "O motor institucional ainda não está disponível. Confira e aplique as migrações institucionais pendentes no Supabase, incluindo 20261207223000.";
   }
   return message || fallback;
 }
@@ -231,6 +268,15 @@ function labelForOutcome(outcome: string | null) {
   if (outcome === "partial") return "Pedido parcialmente acolhido";
   if (outcome === "dismissed") return "Processo encerrado sem análise do mérito";
   return "Pendente";
+}
+
+function formatCurrency(amount: number | string) {
+  const rawAmount = typeof amount === "number" ? amount.toFixed(2) : amount;
+  const [whole, fraction = "00"] = rawAmount.split(".");
+  const sign = whole.startsWith("-") ? "-" : "";
+  const digits = sign ? whole.slice(1) : whole;
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${sign}R$ ${grouped},${fraction.padEnd(2, "0").slice(0, 2)}`;
 }
 
 export default async function GovernmentBranchPage({
@@ -346,6 +392,50 @@ export default async function GovernmentBranchPage({
       : Promise.resolve({ data: [], error: null }),
   ]);
 
+  const [
+    { data: cabinetData, error: cabinetError },
+    { data: characterData, error: characterError },
+  ] = await Promise.all([
+    branch === "executive"
+      ? supabase
+          .from("public_executive_cabinet")
+          .select("appointment_id, mandate_id, profile_id, display_name, portfolio, appointed_turn, dismissed_turn, mandate_status, is_current")
+          .order("appointed_turn", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    branch === "executive" && user
+      ? supabase
+          .from("public_characters")
+          .select("profile_id, given_name, surname")
+          .order("surname")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const cabinet = (cabinetData ?? []) as CabinetMember[];
+  const characters = (characterData ?? []) as AppointableCharacter[];
+
+  const [
+    { data: budgetAccountData, error: budgetAccountsError },
+    { data: budgetTransactionData, error: budgetTransactionsError },
+  ] = await Promise.all([
+    branch === "executive" && user
+      ? supabase
+          .from("budget_accounts")
+          .select("id, code, name, category, balance, is_active")
+          .order("category")
+          .order("name")
+      : Promise.resolve({ data: [], error: null }),
+    branch === "executive" && user
+      ? supabase
+          .from("budget_transactions")
+          .select("id, account_id, turn_id, transaction_type, amount, description, created_at")
+          .order("created_at", { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const budgetAccounts = (budgetAccountData ?? []) as BudgetAccount[];
+  const budgetTransactions = (budgetTransactionData ?? []) as BudgetTransaction[];
+  const budgetAccountById = new Map(budgetAccounts.map((account) => [account.id, account]));
+  const budgetError = budgetAccountsError ?? budgetTransactionsError;
+
   const { data: electionData, error: leadershipError } = branch === "legislative" && user
     ? await supabase
         .from("house_president_elections")
@@ -438,6 +528,14 @@ export default async function GovernmentBranchPage({
   const hasSenatePresidentMandate = hasMandate("senate", "senate_president");
   const hasSupremeJudgeMandate = hasMandate("supreme_court", "supreme_judge");
   const hasElectoralJudgeMandate = hasMandate("electoral_court", "electoral_judge");
+  const currentCabinet = cabinet.filter((member) => member.is_current);
+  const currentMinisterIds = new Set(currentCabinet.map((member) => member.profile_id));
+  const appointableCharacters = characters.filter(
+    (character) => character.profile_id !== user?.id && !currentMinisterIds.has(character.profile_id)
+  );
+  const ministerSeatLimit =
+    offices.find((office) => office.institution_code === "federal_cabinet" && office.office_code === "minister")?.seats ?? 0;
+  const availableMinisterSeats = Math.max(0, ministerSeatLimit - currentCabinet.length);
 
   async function submitExecutiveAct(formData: FormData) {
     "use server";
@@ -478,6 +576,70 @@ export default async function GovernmentBranchPage({
     revalidatePath("/governo/executivo");
     revalidatePath("/diario-oficial");
     redirect("/governo/executivo?ok=ato-publicado");
+  }
+
+  async function appointMinister(formData: FormData) {
+    "use server";
+    const client = await createClient();
+    const { data: currentAuth } = await client.auth.getUser();
+    if (!currentAuth.user) redirect("/login");
+
+    const { error } = await client.rpc("appoint_federal_minister", {
+      p_profile_id: String(formData.get("profile_id") ?? ""),
+      p_portfolio: String(formData.get("portfolio") ?? "").trim(),
+    });
+    if (error) {
+      redirect(`/governo/executivo?erro=${encodeURIComponent(actionError(error, "Não foi possível nomear o ministro."))}`);
+    }
+
+    revalidatePath("/governo/executivo");
+    revalidatePath("/governo");
+    revalidatePath("/diario-oficial");
+    redirect("/governo/executivo?ok=ministro-nomeado");
+  }
+
+  async function dismissMinister(formData: FormData) {
+    "use server";
+    const client = await createClient();
+    const { data: currentAuth } = await client.auth.getUser();
+    if (!currentAuth.user) redirect("/login");
+
+    const { error } = await client.rpc("dismiss_federal_minister", {
+      p_appointment_id: String(formData.get("appointment_id") ?? ""),
+      p_reason: String(formData.get("reason") ?? "").trim(),
+    });
+    if (error) {
+      redirect(`/governo/executivo?erro=${encodeURIComponent(actionError(error, "Não foi possível exonerar o ministro."))}`);
+    }
+
+    revalidatePath("/governo/executivo");
+    revalidatePath("/governo");
+    revalidatePath("/diario-oficial");
+    redirect("/governo/executivo?ok=ministro-exonerado");
+  }
+
+  async function introducePresidentialBill(formData: FormData) {
+    "use server";
+    const client = await createClient();
+    const { data: currentAuth } = await client.auth.getUser();
+    if (!currentAuth.user) redirect("/login");
+
+    const { error } = await client.rpc("introduce_presidential_bill", {
+      p_title: String(formData.get("title") ?? "").trim(),
+      p_summary: String(formData.get("summary") ?? "").trim(),
+      p_full_text: String(formData.get("full_text") ?? "").trim(),
+      p_policy_domain: String(formData.get("policy_domain") ?? ""),
+      p_direction: String(formData.get("direction") ?? ""),
+      p_strength: Number(formData.get("strength") ?? 1),
+      p_bill_type: String(formData.get("bill_type") ?? ""),
+    });
+    if (error) {
+      redirect(`/governo/executivo?erro=${encodeURIComponent(actionError(error, "Não foi possível protocolar a proposta do Governo."))}`);
+    }
+
+    revalidatePath("/governo/executivo");
+    revalidatePath("/governo/legislativo");
+    redirect("/governo/executivo?ok=proposicao-governo-protocolada");
   }
 
   async function submitBill(formData: FormData) {
@@ -676,6 +838,9 @@ export default async function GovernmentBranchPage({
   const successMessages: Record<string, string> = {
     "ato-protocolado": "Ato criado como minuta. A publicação depende de assinatura competente.",
     "ato-publicado": "Ato assinado e publicado no Diário Oficial simulado.",
+    "ministro-nomeado": "Nomeação registrada; mandato ministerial e ato publicado no Diário Oficial simulado.",
+    "ministro-exonerado": "Exoneração registrada; mandato encerrado e ato publicado no Diário Oficial simulado.",
+    "proposicao-governo-protocolada": "Proposição presidencial protocolada na Câmara para tramitação legislativa.",
     "projeto-protocolado": "Proposição protocolada na casa de origem selecionada.",
     "eleicao-iniciada": "Eleição interna da Presidência da Casa iniciada.",
     "candidatura-registrada": "Candidatura registrada. A reeleição consecutiva na mesma legislatura é bloqueada pelo motor.",
@@ -843,6 +1008,285 @@ export default async function GovernmentBranchPage({
           Não foi possível verificar os mandatos ativos. As ações institucionais foram bloqueadas.
           Aplique a migração 20261207210000 se ela ainda estiver pendente.
         </div>
+      )}
+
+      {branch === "executive" && (
+        <section className="power-interaction-card">
+          <div className="power-section-heading">
+            <div>
+              <p className="page-eyebrow">TESOURO E EXECUÇÃO FINANCEIRA</p>
+              <h2>Contas e lançamentos cadastrados</h2>
+              <p>
+                Consulta os saldos e lançamentos já existentes no banco, sem
+                presumir orçamento, receita ou dívida que ainda não tenham sido
+                cadastrados.
+              </p>
+            </div>
+          </div>
+
+          {!user ? (
+            <p className="power-inline-notice">Entre para consultar o livro-caixa da simulação.</p>
+          ) : budgetError ? (
+            <p className="power-inline-notice" role="alert">
+              Não foi possível consultar as contas e os lançamentos do orçamento.
+            </p>
+          ) : budgetAccounts.length ? (
+            <div className="power-record-list">
+              {budgetAccounts.map((account) => (
+                <article className="power-record" key={account.id}>
+                  <div className="power-record-content">
+                    <span>{account.code} · {account.category}{account.is_active ? "" : " · INATIVA"}</span>
+                    <h3>{account.name}</h3>
+                  </div>
+                  <strong className="power-office-tag">{formatCurrency(account.balance)}</strong>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="power-inline-notice">
+              Nenhuma conta orçamentária foi cadastrada. O CIVITAS não cria saldo
+              inicial fictício; os valores precisam vir de dados definidos pela administração.
+            </p>
+          )}
+
+          {budgetTransactions.length > 0 && (
+            <div className="power-record-list">
+              <h3 className="power-form-title">Lançamentos recentes</h3>
+              {budgetTransactions.map((transaction) => {
+                const account = budgetAccountById.get(transaction.account_id);
+                const transactionType = transaction.transaction_type === "revenue"
+                  ? "Receita"
+                  : transaction.transaction_type === "expense"
+                    ? "Despesa"
+                    : transaction.transaction_type === "transfer"
+                      ? "Transferência"
+                      : "Ajuste";
+                return (
+                  <article className="power-record" key={transaction.id}>
+                    <div className="power-record-content">
+                      <span>{transactionType} · {account?.code ?? "CONTA"}</span>
+                      <h3>{transaction.description}</h3>
+                      <p>{account?.name ?? "Conta não disponível"}</p>
+                    </div>
+                    <strong className="power-office-tag">{formatCurrency(transaction.amount)}</strong>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <p className="power-inline-notice">
+            Este painel é somente leitura: o esquema atual não possui dotação
+            aprovada por lei nem regras de execução financeira suficientes para
+            autorizar despesas sem inventar valores ou base legal.
+          </p>
+        </section>
+      )}
+
+      {branch === "executive" && (
+        <section className="power-interaction-card">
+          <div className="power-section-heading">
+            <div>
+              <p className="page-eyebrow">FORMAÇÃO DO GOVERNO</p>
+              <h2>Conselho de Ministros</h2>
+              <p>
+                Nomeações e exonerações dependem de mandato presidencial ativo,
+                turno aberto e vaga ministerial. Cada mudança fica auditada e é
+                publicada no Diário Oficial da simulação.
+              </p>
+            </div>
+            <span className="power-office-tag">
+              {currentCabinet.length}/{ministerSeatLimit || "—"} pastas ocupadas
+            </span>
+          </div>
+
+          {cabinetError ? (
+            <p className="power-inline-notice" role="alert">
+              O registro do Conselho de Ministros ainda não está disponível.
+              Aplique a migração 20261207223000 no Supabase.
+            </p>
+          ) : currentCabinet.length ? (
+            <div className="power-record-list">
+              {currentCabinet.map((minister) => (
+                <article className="power-record power-record-column" key={minister.mandate_id}>
+                  <div className="power-record-content">
+                    <span>MINISTRO DE ESTADO · TURNO DE INÍCIO {minister.appointed_turn ?? "—"}</span>
+                    <h3>{minister.display_name}</h3>
+                    <p>{minister.portfolio}</p>
+                  </div>
+                  {user && hasPresidentMandate && openTurn && !mandateError && minister.appointment_id ? (
+                    <form action={dismissMinister} className="power-decision-form">
+                      <input type="hidden" name="appointment_id" value={minister.appointment_id} />
+                      <label className="form-field">
+                        <span>Justificativa de exoneração · mínimo 20 caracteres</span>
+                        <textarea name="reason" required minLength={20} maxLength={2000} />
+                      </label>
+                      <button className="secondary-button" type="submit">Exonerar ministro</button>
+                    </form>
+                  ) : minister.appointment_id === null ? (
+                    <p className="power-record-meta">
+                      Mandato anterior ao fluxo de nomeações; sem ficha de exoneração neste painel.
+                    </p>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="power-inline-notice">Ainda não há ministros com mandato vigente.</p>
+          )}
+
+          {cabinet.filter((member) => !member.is_current).length > 0 && (
+            <details className="power-record-details">
+              <summary>Histórico de ministros</summary>
+              <div className="power-record-list">
+                {cabinet
+                  .filter((member) => !member.is_current)
+                  .slice(0, 12)
+                  .map((minister) => (
+                    <article className="power-record power-record-column" key={minister.mandate_id}>
+                      <div className="power-record-content">
+                        <span>MANDATO ENCERRADO · TURNOS {minister.appointed_turn ?? "—"}–{minister.dismissed_turn ?? "—"}</span>
+                        <h3>{minister.display_name}</h3>
+                        <p>{minister.portfolio}</p>
+                      </div>
+                    </article>
+                  ))}
+              </div>
+            </details>
+          )}
+
+          {user && hasPresidentMandate && openTurn && !mandateError && !cabinetError ? (
+            characterError ? (
+              <p className="power-inline-notice" role="alert">
+                Não foi possível consultar os personagens disponíveis para nomeação.
+              </p>
+            ) : availableMinisterSeats === 0 ? (
+              ministerSeatLimit === 0 ? (
+                <p className="power-inline-notice" role="alert">
+                  O cargo de Ministro de Estado não está configurado entre as instituições ativas.
+                </p>
+              ) : (
+                <p className="power-inline-notice">
+                  Todos os assentos ministeriais cadastrados estão ocupados.
+                </p>
+              )
+            ) : appointableCharacters.length === 0 ? (
+              <p className="power-inline-notice">
+                Não há outros personagens cadastrados disponíveis para nomeação.
+              </p>
+            ) : (
+              <form action={appointMinister} className="module-action-form power-bill-form">
+                <h3 className="power-form-title">Nomear Ministro de Estado</h3>
+                <label className="form-field">
+                  <span>Personagem</span>
+                  <select name="profile_id" required defaultValue="">
+                    <option value="" disabled>Selecione um personagem</option>
+                    {appointableCharacters.map((character) => (
+                      <option key={character.profile_id} value={character.profile_id}>
+                        {character.given_name} {character.surname}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Pasta ministerial</span>
+                  <input name="portfolio" required minLength={2} maxLength={80} placeholder="Nome da pasta na simulação" />
+                </label>
+                <p className="power-inline-notice">
+                  O motor exige personagem cadastrado e idade mínima de 21 anos na data RPG.
+                  A quantidade de nomeações respeita os assentos disponíveis em offices;
+                  o exercício de direitos políticos ainda não tem campo próprio no perfil.
+                </p>
+                <button className="primary-button" type="submit">Nomear e publicar</button>
+              </form>
+            )
+          ) : user && hasPresidentMandate && !openTurn ? (
+            <p className="power-inline-notice">É necessário um turno aberto para alterar o gabinete.</p>
+          ) : null}
+        </section>
+      )}
+
+      {branch === "executive" && (
+        <section className="power-interaction-card">
+          <div className="power-section-heading">
+            <div>
+              <p className="page-eyebrow">AGENDA LEGISLATIVA DO GOVERNO</p>
+              <h2>Proposições de iniciativa presidencial</h2>
+              <p>
+                A Presidência pode iniciar projetos de lei, lei complementar e
+                emenda constitucional. A tramitação começa na Câmara e segue
+                as etapas e votações legislativas já configuradas.
+              </p>
+            </div>
+            <Link className="primary-button" href="/governo/legislativo">
+              Acompanhar tramitação
+            </Link>
+          </div>
+
+          {user && hasPresidentMandate && openTurn && !mandateError ? (
+            <form action={introducePresidentialBill} className="module-action-form power-bill-form">
+              <h3 className="power-form-title">Protocolar proposta do Governo</h3>
+              <div className="power-form-grid">
+                <label className="form-field">
+                  <span>Tipo</span>
+                  <select name="bill_type" required defaultValue="PL">
+                    <option value="PL">Projeto de Lei (PL)</option>
+                    <option value="PLP">Projeto de Lei Complementar (PLP)</option>
+                    <option value="PEC">Proposta de Emenda à Constituição (PEC)</option>
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Área de política pública</span>
+                  <select name="policy_domain" required defaultValue="administration">
+                    {policyDomains.map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Direção estimada</span>
+                  <select name="direction" required defaultValue="improve">
+                    <option value="improve">Melhoria pretendida</option>
+                    <option value="worsen">Deterioração pretendida</option>
+                  </select>
+                </label>
+              </div>
+              <label className="form-field">
+                <span>Título</span>
+                <input name="title" required minLength={3} maxLength={180} />
+              </label>
+              <label className="form-field">
+                <span>Ementa</span>
+                <textarea name="summary" required minLength={1} maxLength={2000} />
+              </label>
+              <label className="form-field">
+                <span>Texto integral da proposta</span>
+                <textarea name="full_text" required minLength={1} maxLength={20000} rows={7} />
+              </label>
+              <label className="form-field">
+                <span>Intensidade abstrata para o motor da simulação</span>
+                <select name="strength" required defaultValue="1">
+                  <option value="1">1 · limitada</option>
+                  <option value="2">2 · moderada</option>
+                  <option value="3">3 · ampla</option>
+                </select>
+              </label>
+              <p className="power-inline-notice">
+                Protocolo não significa aprovação nem altera indicadores por si só.
+                PL, PLP e PEC seguem seus ritos próprios; os efeitos só são avaliados
+                após aprovação, promulgação e existência de valores-base cadastrados.
+              </p>
+              <button className="primary-button" type="submit">Protocolar na Câmara</button>
+            </form>
+          ) : user && !hasPresidentMandate && !mandateError ? (
+            <p className="power-inline-notice">
+              A iniciativa legislativa presidencial exige mandato ativo de Presidente da República.
+            </p>
+          ) : !user ? (
+            <Link className="power-text-link" href="/login">Entre para participar do Governo →</Link>
+          ) : null}
+          {!openTurn && <p className="power-inline-notice">Não há turno aberto para protocolar proposta.</p>}
+        </section>
       )}
 
       {branch === "executive" && (

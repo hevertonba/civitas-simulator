@@ -17,6 +17,16 @@ const electionStatusLabels: Record<string, string> = {
   cancelled: "Cancelada",
 };
 
+const candidateStatusLabels: Record<string, string> = {
+  pending: "Aguardando análise do TSE",
+  approved: "Candidatura deferida",
+  denied: "Candidatura indeferida",
+};
+
+function redirectWithError(message: string): never {
+  redirect(`/eleicoes?erro=${encodeURIComponent(message)}`);
+}
+
 export default async function ElectionsPage({
   searchParams,
 }: {
@@ -30,7 +40,7 @@ export default async function ElectionsPage({
 
   const { data: elections, error } = await supabase
     .from("elections")
-    .select("id, office_id, title, status, seats_available, rules, created_at")
+    .select("id, office_id, title, status, seats_available, rules, current_round, created_at")
     .order("created_at", { ascending: false });
 
   const electionIds = (elections ?? []).map((election) => election.id);
@@ -45,11 +55,20 @@ export default async function ElectionsPage({
     electionIds.length
       ? supabase
           .from("election_candidates")
-          .select("id, election_id, profile_id, party_id, platform, votes_count, is_eligible")
+          .select("id, election_id, profile_id, party_id, platform, votes_count, is_eligible, review_status")
           .in("election_id", electionIds)
           .order("registered_at")
       : Promise.resolve({ data: [] }),
   ]);
+  const candidatePartyIds = [
+    ...new Set((candidates ?? []).map((candidate) => candidate.party_id).filter(Boolean)),
+  ];
+  const { data: parties } = candidatePartyIds.length
+    ? await supabase
+        .from("parties")
+        .select("id, acronym, name")
+        .in("id", candidatePartyIds)
+    : { data: [] };
   const institutionIds = [
     ...new Set((offices ?? []).map((office) => office.institution_id)),
   ];
@@ -72,19 +91,37 @@ export default async function ElectionsPage({
     user && electionIds.length
       ? await supabase
           .from("election_ballots")
-          .select("election_id")
+          .select("election_id, round_number")
           .eq("voter_profile_id", user.id)
           .in("election_id", electionIds)
       : { data: [] };
+  const { data: membership } = user
+    ? await supabase
+        .from("party_memberships")
+        .select("party_id")
+        .eq("profile_id", user.id)
+        .is("left_at", null)
+        .maybeSingle()
+    : { data: null };
+  const { data: tseAuthority } = user
+    ? await supabase.rpc("has_current_mandate", {
+        p_institution_code: "electoral_court",
+        p_office_code: "electoral_judge",
+      })
+    : { data: false };
 
   const officeById = new Map((offices ?? []).map((office) => [office.id, office]));
+  const partyById = new Map((parties ?? []).map((party) => [party.id, party]));
   const institutionById = new Map(
     (institutions ?? []).map((institution) => [institution.id, institution])
   );
   const characterById = new Map(
     (characters ?? []).map((character) => [character.profile_id, character])
   );
-  const votedIds = new Set((ballots ?? []).map((ballot) => ballot.election_id));
+  const votedKeys = new Set(
+    (ballots ?? []).map((ballot) => `${ballot.election_id}:${ballot.round_number}`)
+  );
+  const hasTseAuthority = tseAuthority === true;
 
   async function registerCandidate(formData: FormData) {
     "use server";
@@ -98,32 +135,11 @@ export default async function ElectionsPage({
       redirect("/eleicoes?erro=Informe+uma+plataforma+com+at%C3%A9+2.000+caracteres");
     }
 
-    const { data: character } = await client
-      .from("characters")
-      .select("profile_id")
-      .eq("profile_id", currentAuth.user.id)
-      .maybeSingle();
-    if (!character) {
-      redirect("/personagem?error=Crie+seu+personagem+antes+de+se+candidatar");
-    }
-
-    const { data: election } = await client
-      .from("elections")
-      .select("id, status")
-      .eq("id", electionId)
-      .maybeSingle();
-    if (!election || election.status !== "registration") {
-      redirect("/eleicoes?erro=O+registro+de+candidaturas+n%C3%A3o+est%C3%A1+aberto");
-    }
-
-    const { error: insertError } = await client.from("election_candidates").insert({
-      election_id: electionId,
-      profile_id: currentAuth.user.id,
-      platform,
+    const { error: rpcError } = await client.rpc("register_election_candidate", {
+      p_election_id: electionId,
+      p_platform: platform,
     });
-    if (insertError) {
-      redirect("/eleicoes?erro=N%C3%A3o+foi+poss%C3%ADvel+registrar+a+candidatura");
-    }
+    if (rpcError) redirectWithError(rpcError.message);
 
     revalidatePath("/eleicoes");
     redirect("/eleicoes?enviado=candidatura");
@@ -141,26 +157,32 @@ export default async function ElectionsPage({
       redirect("/eleicoes?erro=Selecione+uma+candidatura");
     }
 
-    const { data: election } = await client
-      .from("elections")
-      .select("id, status")
-      .eq("id", electionId)
-      .maybeSingle();
-    if (!election || election.status !== "voting") {
-      redirect("/eleicoes?erro=A+vota%C3%A7%C3%A3o+n%C3%A3o+est%C3%A1+aberta");
-    }
-
-    const { error: ballotError } = await client.from("election_ballots").insert({
-      election_id: electionId,
-      candidate_id: candidateId,
-      voter_profile_id: currentAuth.user.id,
+    const { error: rpcError } = await client.rpc("cast_election_ballot", {
+      p_election_id: electionId,
+      p_candidate_id: candidateId,
     });
-    if (ballotError) {
-      redirect("/eleicoes?erro=Seu+voto+n%C3%A3o+foi+registrado.+Verifique+se+j%C3%A1+votou");
-    }
+    if (rpcError) redirectWithError(rpcError.message);
 
     revalidatePath("/eleicoes");
     redirect("/eleicoes?enviado=voto");
+  }
+
+  async function reviewCandidate(formData: FormData) {
+    "use server";
+    const client = await createClient();
+    const { data: currentAuth } = await client.auth.getUser();
+    if (!currentAuth.user) redirect("/login");
+
+    const { error: rpcError } = await client.rpc("review_election_candidate", {
+      p_candidate_id: String(formData.get("candidate_id") ?? ""),
+      p_decision: String(formData.get("decision") ?? ""),
+      p_reason: String(formData.get("reason") ?? ""),
+      p_legal_basis: String(formData.get("legal_basis") ?? ""),
+    });
+    if (rpcError) redirectWithError(rpcError.message);
+
+    revalidatePath("/eleicoes");
+    redirect("/eleicoes?enviado=analise");
   }
 
   return (
@@ -182,8 +204,10 @@ export default async function ElectionsPage({
       {params.enviado && (
         <div className="form-feedback form-feedback-success" role="status">
           {params.enviado === "voto"
-            ? "Voto registrado. Cada personagem pode votar uma vez por pleito."
-            : "Candidatura registrada para este pleito."}
+          ? "Voto registrado. Cada eleitor pode votar uma vez por turno eleitoral."
+          : params.enviado === "analise"
+            ? "Decisão eleitoral registrada e auditada."
+            : "Candidatura protocolada e encaminhada para análise do TSE."}
         </div>
       )}
 
@@ -204,7 +228,7 @@ export default async function ElectionsPage({
             const myCandidate = electionCandidates.find(
               (candidate) => candidate.profile_id === user?.id
             );
-            const hasVoted = votedIds.has(election.id);
+            const hasVoted = votedKeys.has(`${election.id}:${election.current_round}`);
 
             return (
               <article key={election.id} className="election-card">
@@ -224,6 +248,7 @@ export default async function ElectionsPage({
                 <div className="election-card-meta">
                   <span>{election.seats_available} vaga(s)</span>
                   <span>{electionCandidates.length} candidatura(s)</span>
+                  <span>{election.current_round === 2 ? "2º turno" : "1º turno"}</span>
                 </div>
 
                 {electionCandidates.length > 0 && (
@@ -233,10 +258,19 @@ export default async function ElectionsPage({
                       const name = character
                         ? `${character.given_name} ${character.surname}`
                         : "Personagem";
+                      const party = candidate.party_id
+                        ? partyById.get(candidate.party_id)
+                        : null;
                       return (
                         <article key={candidate.id} className="election-candidate">
                           <div>
                             <strong>{name}</strong>
+                            <span className="candidate-party">
+                              {party?.acronym ?? "Sem partido"}
+                            </span>
+                            <span className={`candidate-review-status candidate-review-${candidate.review_status}`}>
+                              {candidateStatusLabels[candidate.review_status] ?? candidate.review_status}
+                            </span>
                             {candidate.platform && <p>{candidate.platform}</p>}
                           </div>
                           {election.status === "completed" && (
@@ -249,28 +283,73 @@ export default async function ElectionsPage({
                 )}
 
                 {user && election.status === "registration" && !myCandidate && (
-                  <form action={registerCandidate} className="election-action">
-                    <input type="hidden" name="election_id" value={election.id} />
-                    <label className="form-field">
-                      <span>Plataforma da candidatura</span>
-                      <textarea
-                        name="platform"
-                        required
-                        maxLength={2000}
-                        rows={3}
-                        placeholder="Apresente suas propostas aos eleitores."
-                      />
-                    </label>
-                    <button className="primary-button" type="submit">
-                      Registrar candidatura
-                    </button>
-                  </form>
+                  membership?.party_id ? (
+                    <form action={registerCandidate} className="election-action">
+                      <input type="hidden" name="election_id" value={election.id} />
+                      <label className="form-field">
+                        <span>Plataforma da candidatura</span>
+                        <textarea
+                          name="platform"
+                          required
+                          maxLength={2000}
+                          rows={3}
+                          placeholder="Apresente suas propostas aos eleitores."
+                        />
+                      </label>
+                      <p className="election-personal-status">
+                        O protocolo será encaminhado para análise de elegibilidade pelo TSE.
+                      </p>
+                      <button className="primary-button" type="submit">
+                        Protocolar candidatura
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="election-personal-status">
+                      Candidaturas exigem filiação ativa a partido registrado.{" "}
+                      <Link href="/partidos">Ver partidos →</Link>
+                    </p>
+                  )
                 )}
 
                 {user && myCandidate && (
                   <p className="election-personal-status">
-                    Sua candidatura está registrada neste pleito.
+                    Sua candidatura está {candidateStatusLabels[myCandidate.review_status]?.toLowerCase() ?? "em análise"}.
                   </p>
+                )}
+
+                {user && hasTseAuthority && election.status === "registration" && (
+                  <div className="election-review-list">
+                    {electionCandidates
+                      .filter((candidate) => candidate.review_status === "pending")
+                      .map((candidate) => (
+                        <form
+                          key={candidate.id}
+                          action={reviewCandidate}
+                          className="election-review-form"
+                        >
+                          <input type="hidden" name="candidate_id" value={candidate.id} />
+                          <p className="page-eyebrow">ANÁLISE DA JUSTIÇA ELEITORAL</p>
+                          <label className="form-field">
+                            <span>Decisão</span>
+                            <select name="decision" defaultValue="approved">
+                              <option value="approved">Deferir</option>
+                              <option value="denied">Indeferir</option>
+                            </select>
+                          </label>
+                          <label className="form-field">
+                            <span>Fundamentação (10–2.000 caracteres)</span>
+                            <textarea name="reason" required minLength={10} maxLength={2000} rows={2} />
+                          </label>
+                          <label className="form-field">
+                            <span>Base legal (8–1.000 caracteres)</span>
+                            <textarea name="legal_basis" required minLength={8} maxLength={1000} rows={2} />
+                          </label>
+                          <button className="secondary-button" type="submit">
+                            Registrar decisão
+                          </button>
+                        </form>
+                      ))}
+                  </div>
                 )}
 
                 {user && election.status === "voting" && !hasVoted && (
@@ -281,7 +360,7 @@ export default async function ElectionsPage({
                       <select name="candidate_id" required defaultValue="">
                         <option value="" disabled>Selecione</option>
                         {electionCandidates
-                          .filter((candidate) => candidate.is_eligible)
+                          .filter((candidate) => candidate.is_eligible && candidate.review_status === "approved")
                           .map((candidate) => {
                             const character = characterById.get(candidate.profile_id);
                             return (
@@ -297,7 +376,7 @@ export default async function ElectionsPage({
                     <button
                       className="primary-button"
                       type="submit"
-                      disabled={!electionCandidates.some((candidate) => candidate.is_eligible)}
+                      disabled={!electionCandidates.some((candidate) => candidate.is_eligible && candidate.review_status === "approved")}
                     >
                       Confirmar voto
                     </button>
