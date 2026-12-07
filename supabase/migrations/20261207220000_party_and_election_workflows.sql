@@ -959,11 +959,15 @@ begin
     raise exception 'Esta candidatura ja foi julgada';
   end if;
 
-  select e, o.code
-  into v_election, v_office_code
+  select *
+  into v_election
   from public.elections e
-  join public.offices o on o.id = e.office_id
-  where e.id = v_candidate.election_id;
+  where e.id = v_candidate.election_id
+  for update;
+  select o.code
+  into v_office_code
+  from public.offices o
+  where o.id = v_election.office_id;
   if v_election.status <> 'registration' then
     raise exception 'A fase de registro do pleito foi encerrada';
   end if;
