@@ -395,6 +395,7 @@ export default async function GovernmentBranchPage({
   const [
     { data: cabinetData, error: cabinetError },
     { data: characterData, error: characterError },
+    { data: ministerOfficeData, error: ministerOfficeError },
   ] = await Promise.all([
     branch === "executive"
       ? supabase
@@ -408,6 +409,14 @@ export default async function GovernmentBranchPage({
           .select("profile_id, given_name, surname")
           .order("surname")
       : Promise.resolve({ data: [], error: null }),
+    branch === "executive" && user
+      ? supabase
+          .from("offices")
+          .select("seats")
+          .eq("code", "minister")
+          .eq("is_active", true)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
   const cabinet = (cabinetData ?? []) as CabinetMember[];
   const characters = (characterData ?? []) as AppointableCharacter[];
@@ -435,6 +444,7 @@ export default async function GovernmentBranchPage({
   const budgetTransactions = (budgetTransactionData ?? []) as BudgetTransaction[];
   const budgetAccountById = new Map(budgetAccounts.map((account) => [account.id, account]));
   const budgetError = budgetAccountsError ?? budgetTransactionsError;
+  const cabinetSetupError = cabinetError ?? ministerOfficeError;
 
   const { data: electionData, error: leadershipError } = branch === "legislative" && user
     ? await supabase
@@ -533,8 +543,7 @@ export default async function GovernmentBranchPage({
   const appointableCharacters = characters.filter(
     (character) => character.profile_id !== user?.id && !currentMinisterIds.has(character.profile_id)
   );
-  const ministerSeatLimit =
-    offices.find((office) => office.institution_code === "federal_cabinet" && office.office_code === "minister")?.seats ?? 0;
+  const ministerSeatLimit = ministerOfficeData?.seats ?? 0;
   const availableMinisterSeats = Math.max(0, ministerSeatLimit - currentCabinet.length);
 
   async function submitExecutiveAct(formData: FormData) {
@@ -1100,7 +1109,7 @@ export default async function GovernmentBranchPage({
             </span>
           </div>
 
-          {cabinetError ? (
+          {cabinetSetupError ? (
             <p className="power-inline-notice" role="alert">
               O registro do Conselho de Ministros ainda não está disponível.
               Aplique a migração 20261207223000 no Supabase.
@@ -1155,7 +1164,7 @@ export default async function GovernmentBranchPage({
             </details>
           )}
 
-          {user && hasPresidentMandate && openTurn && !mandateError && !cabinetError ? (
+          {user && hasPresidentMandate && openTurn && !mandateError && !cabinetSetupError ? (
             characterError ? (
               <p className="power-inline-notice" role="alert">
                 Não foi possível consultar os personagens disponíveis para nomeação.
