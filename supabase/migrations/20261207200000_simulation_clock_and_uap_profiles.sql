@@ -524,8 +524,11 @@ begin
       using errcode = '42501';
   end if;
 
+  perform pg_advisory_xact_lock(hashtext('civitas-simulation-clock'));
+
   if char_length(trim(coalesce(p_title, ''))) not between 3 and 120
     or p_seats_available not between 1 and 1000
+    or p_seats_available is null
     or p_registration_turn is null
     or p_voting_turn is null
     or p_result_turn is null
@@ -659,7 +662,7 @@ end;
 $$;
 
 revoke all on function public.current_simulated_at() from public, anon;
-grant execute on function public.current_simulated_at() to authenticated;
+grant execute on function public.current_simulated_at() to anon, authenticated;
 
 alter table public.social_posts
   add column if not exists simulated_at timestamptz;
@@ -721,6 +724,7 @@ $$;
 create trigger uap_profiles_set_rp_number
 before insert or update on public.uap_profiles
 for each row execute function public.set_uap_rp_number();
+revoke all on function public.set_uap_rp_number() from public, anon, authenticated;
 
 create trigger uap_profiles_updated_at
 before update on public.uap_profiles
