@@ -1,0 +1,12 @@
+# Configuração local do Supabase para o projeto CIVITAS.
+
+project_id = "civitas-simulator"
+
+[api]
+enabled = true
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db.seed]
+enabled = false
