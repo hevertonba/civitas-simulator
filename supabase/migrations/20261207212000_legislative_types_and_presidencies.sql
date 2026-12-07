@@ -199,35 +199,24 @@ on public.legislative_acts for select to anon, authenticated using (true);
 grant select on public.legislative_acts to anon, authenticated;
 revoke insert, update, delete on public.legislative_acts from anon, authenticated;
 
-create or replace view public.public_government
+create or replace view public.public_house_presidencies
 with (security_invoker = false) as
 with current_context as (
   select
-    ns.country_name,
-    coalesce(t.turn_number, 1) as turn_number,
-    coalesce(t.simulated_year, 1990) as simulated_year,
-    coalesce(t.simulated_month, 3) as simulated_month
+    coalesce(t.turn_number, 1) as turn_number
   from public.national_state ns
   left join public.turns t on t.id = ns.current_turn_id
   where ns.id = 1
 )
 select
-  cc.country_name,
-  cc.turn_number,
-  cc.simulated_year,
-  cc.simulated_month,
   i.code as institution_code,
   i.name as institution_name,
-  i.branch::text as government_branch,
   o.code as office_code,
   o.title as office_title,
-  o.selection_method::text as selection_method,
-  o.is_elected,
+  p.id as occupant_profile_id,
   p.display_name as occupant_name,
-  m.status::text as mandate_status,
   m.start_turn,
-  m.end_turn,
-  o.seats as seats
+  m.end_turn
 from public.institutions i
 join public.offices o on o.institution_id = i.id
 cross join current_context cc
@@ -242,10 +231,12 @@ left join lateral (
   limit 1
 ) m on true
 left join public.profiles p on p.id = m.profile_id
-where i.is_active = true
+where i.code in ('chamber', 'senate')
+  and o.code in ('chamber_president', 'senate_president')
+  and i.is_active = true
   and o.is_active = true;
 
-grant select on public.public_government to anon, authenticated;
+grant select on public.public_house_presidencies to anon, authenticated;
 
 create or replace function public._simulated_legislature_number(p_turn_number integer)
 returns integer
